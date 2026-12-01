@@ -74,7 +74,7 @@ public abstract class BaseTransformation extends Transformation {
         // продуктов ищутся прямо в HBase, а не через сервис ССК. Новые ключи в любом случае выдаёт сервис.
         setSkProperty(ClientEnv.TURBO_BOOST, ctlParam("turbo_boost", "true", "true", "false", "internal"));
 
-        // Схемы продукта — так же, как их строит публикатор RT-FW без ЛО: usl_vspc_idl_<слой>.
+        // Схемы продукта — так же, как их строит публикатор RT-FW без ЛО: usl_<продукт>_<слой>.
         SHORT_PRODUCT_CODE = context.getShortProductCode();
         STGTMP_SCHEMA = "usl_" + SHORT_PRODUCT_CODE + "_stgtmp";
         STG_SCHEMA = "usl_" + SHORT_PRODUCT_CODE + "_stg";
@@ -105,6 +105,14 @@ public abstract class BaseTransformation extends Transformation {
     }
 
     protected final void publishChecked(Dataset<Row> result) {
+        try {
+            publishCheckedInternal(result);
+        } finally {
+            LoadDate.clear();
+        }
+    }
+
+    private void publishCheckedInternal(Dataset<Row> result) {
         String mask = publishMask();
 
         // Описание таблицы для поправок ESSA кладём в общий реестр по имени таблицы: внутри публикации RT-FW передаёт
@@ -177,7 +185,7 @@ public abstract class BaseTransformation extends Transformation {
     }
 
     protected Dataset<Row> addSk(Dataset<Row> mappedDfwc, String tableName, List<String> attributeCodes) {
-        // Ищем все ключевые колонки в таблице: @div -> div_sid; fact@addr -> fact_addr_sid.
+        // Ищем все ключевые колонки в таблице: @entity -> entity_sid; role@ref -> role_ref_sid.
         List<String> skColumns = attributeCodes.stream().map(code -> {
             String replacement = code.startsWith("@") ? "" : "_";
             return format("%s%s", code.replace("@", replacement), SOURCE_SK_SUFFIX);
@@ -202,9 +210,9 @@ public abstract class BaseTransformation extends Transformation {
 
             // В INIT режиме метод init красит свой ключ, map — только чужие
             Dataset<Row> resDataSet;
-            if (!frozen.isEmpty()
-                    && app.ctx().getLoadMode() != App.LoadMode.INCREMENT
-                    && attributeCodes.contains("@" + normalizedTable)) {
+            if (app.ctx().getLoadMode() != App.LoadMode.INCREMENT
+                    && attributeCodes.contains("@" + normalizedTable)
+                    && !frozen.isEmpty()) {
                 Dataset<Row> painted = getSkClient().init(normalizedTable, frozen).get(0);
                 List<String> fkAttributeCodes = attributeCodes.stream()
                     .filter(code -> !("@" + normalizedTable).equals(code)).collect(toList());
