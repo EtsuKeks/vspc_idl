@@ -19,6 +19,11 @@ public final class LoadDate {
         DATE.set(LocalDate.now());
     }
 
+    /** Очистка даты шага в finally в BaseTransformation, чтобы она случайно не утекала в переиспользуемый поток пула DAG. */
+    public static void clear() {
+        DATE.remove();
+    }
+
     /** Дата как java.sql.Date: lit(...) даёт DateType — тип колонки не меняется. */
     public static java.sql.Date sqlDate() {
         LocalDate date = DATE.get();
