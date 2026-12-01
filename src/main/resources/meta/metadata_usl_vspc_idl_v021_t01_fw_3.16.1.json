@@ -38,6 +38,30 @@
     "providerProductAlias" : "archive_rdm",
     "providerDatasetCode" : "usl_vspc_idl_in.ebx_rep_m_sfs_0002_sfsdivision",
     "consumerDatasetCode" : "terr_div_type.hub"
+  }, {
+    "providerProductAlias" : "usl_gar_fias_idl",
+    "providerDatasetCode" : "",
+    "consumerDatasetCode" : "addr.hub"
+  }, {
+    "providerProductAlias" : "usl_gar_fias_idl",
+    "providerDatasetCode" : "",
+    "consumerDatasetCode" : "addr.sat=h"
+  }, {
+    "providerProductAlias" : "usl_rdm_idl_spark",
+    "providerDatasetCode" : "",
+    "consumerDatasetCode" : "addr.hub"
+  }, {
+    "providerProductAlias" : "usl_rdm_idl_spark",
+    "providerDatasetCode" : "",
+    "consumerDatasetCode" : "addr.sat=h"
+  }, {
+    "providerProductAlias" : "usl_rdm_idl_spark",
+    "providerDatasetCode" : "",
+    "consumerDatasetCode" : "div.hub"
+  }, {
+    "providerProductAlias" : "usl_rdm_idl_spark",
+    "providerDatasetCode" : "",
+    "consumerDatasetCode" : "div.sat=h"
   } ],
   "archiveProviderEntities" : [ {
     "providerProductAlias" : "archive_dummy",
