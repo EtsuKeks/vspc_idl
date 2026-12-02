@@ -28,8 +28,11 @@ public final class CompatSupport {
     // Открытые версии снимка, по одной на ключ: пишет калькулятор изменений стадии, читает её же merge.
     public static final String OPEN_SNP = "_compat_open_snp";
 
-    // Служебная колонка этой таблицы у исторических таблиц: хэш строки (PeriodRewriteCompatCalculator.rowHash). Перед
-    // передачей в RT-FW и в merge её надо убрать (drop) — они ждут ровно колонки таргета.
+    // Модифицируемая часть снимка хаба, по одной строке на ключ: пишет калькулятор изменений, читает её же merge.
+    public static final String MOD_SNP = "_compat_mod_snp";
+
+    // Служебная колонка таблицы OPEN_SNP у исторических таблиц: хэш строки (PeriodRewriteCompatCalculator.rowHash).
+    // Перед передачей в RT-FW и в merge её надо убрать (drop) — они ждут ровно колонки таргета.
     public static final String ROW_HASH = "_compat_h";
 
     private CompatSupport() {
@@ -37,6 +40,12 @@ public final class CompatSupport {
 
     public static Column[] cols(List<String> names, Column... extra) {
         return Stream.concat(names.stream().map(c -> col(c)), Arrays.stream(extra)).toArray(Column[]::new);
+    }
+
+    // Условие «хотя бы одна колонка ключа равна NULL».
+    public static Column nullKey(List<String> keys) {
+        return keys.stream().map(c -> col(c).isNull()).reduce(Column::or)
+            .orElseThrow(() -> new IllegalArgumentException("Empty key columns"));
     }
 
     // Режим публикации (publishChecked): HARD — единственный режим RT-FW; способ SPARK_REBALANCE — раскладка по файлам
