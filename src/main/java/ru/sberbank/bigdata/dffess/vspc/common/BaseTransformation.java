@@ -3,8 +3,10 @@ package ru.sberbank.bigdata.dffess.vspc.common;
 import org.apache.spark.sql.*;
 import org.apache.spark.sql.types.DataTypes;
 import ru.sberbank.bigdata.dffess.vspc.compat.period.LoaderCache;
+import ru.sberbank.bigdata.dffess.vspc.compat.period.PeriodRewriteCompatCalculator;
 import ru.sberbank.bigdata.dffess.vspc.compat.CompatTables;
 import ru.sberbank.bigdata.dffess.vspc.compat.guard.PublishPreconditions;
+import ru.sberbank.bigdata.dffess.vspc.compat.hub.HubCompatCalculator;
 import ru.sberbank.bigdata.dffess.vspc.constant.EssaLoaders;
 import ru.sberbank.bigdata.sl.rt.core.App;
 import ru.sberbank.bigdata.sl.rt.core.AppContext;
@@ -13,6 +15,8 @@ import ru.sberbank.bigdata.sl.rt.core.Transformation;
 import ru.sberbank.bigdata.sl.rt.core.exceptions.TransformationException;
 import ru.sberbank.bigdata.sl.rt.logger.core.LogMessage;
 import ru.sberbank.bigdata.sl.rt.logger.core.LogType;
+import ru.sberbank.bigdata.sl.rt.publisher.MergeMode;
+import ru.sberbank.bigdata.sl.rt.publisher.Publisher;
 import ru.sberbank.bigdata.sl.rt.validation.ApplicationParameters;
 import ru.sberbank.bigdata.sl.sk.AppEnv;
 import ru.sberbank.bigdata.sl.sk.SkCommonException;
@@ -25,8 +29,10 @@ import java.util.*;
 import static java.lang.String.format;
 import static java.util.stream.Collectors.toList;
 import static org.apache.spark.sql.functions.*;
+import static ru.sberbank.bigdata.sl.rt.core.Constants.DELETED_FLAG;
 import static ru.sberbank.bigdata.sl.rt.core.Constants.START_DT_FIELD_NAME;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.PUBLISH_MODE;
+import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.nullKey;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.onePerKey;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.writeWorkTable;
 
@@ -104,6 +110,11 @@ public abstract class BaseTransformation extends Transformation {
         return value;
     }
 
+    // Глубина пересчёта инкремента (дней) для партиционированного хаба; для остальных таблиц null.
+    protected Integer cutDays() {
+        return null;
+    }
+
     protected final void publishChecked(Dataset<Row> result) {
         try {
             publishCheckedInternal(result);
@@ -119,23 +130,41 @@ public abstract class BaseTransformation extends Transformation {
         // нашим вставкам только имя таблицы, и они достают описание оттуда.
         CompatTables.Table table = compatTable();
 
+        // В ESSA DataLoaderHubSnp безусловно ставил deleted_flag = false всем входящим строкам на INIT и INCR.
+        if (table.isHubSnp()) {
+            result = result.withColumn(DELETED_FLAG, lit(false));
+        }
+
         // Приводим типы, потому что RT-FW за нас этого делать не будет - он сверит колонки с meta и тихо запишет NULL
         // если найдет расхождения.
         Dataset<Row> aligned = PublishPreconditions.alignTypes(result, table.snpTable());
-        Column[] key = table.versionKey().stream().map(functions::col).toArray(Column[]::new);
 
         // RT-FW нужен заполненный и уникальный ключ версии: строки с пустым ключом отбрасываем, из дублей оставляем по
         // одной строке на версию. Группируем по ключу версии (с start_dt — иначе слиплись бы версии истории), а
         // выбираем строку по хэшу без start_dt: он у строк версии один, но меняется каждый день (дата загрузки − 1), и
         // с ним победитель одних и тех же дублей менялся бы от загрузки к загрузке.
-        Column nullKey = Arrays.stream(key).map(Column::isNull).reduce(Column::or).get();
-        Dataset<Row> ds = onePerKey(aligned.filter(not(nullKey)), table.versionKey(),
+        Dataset<Row> ds = onePerKey(aligned.filter(not(nullKey(table.versionKey()))), table.versionKey(),
             Collections.singletonList(START_DT_FIELD_NAME));
+
         if (app.ctx().getLoadMode() == App.LoadMode.INCREMENT) {
-            // Только INCR: RT-FW читает вход дважды — проверка на пустоту в самом начале публикации и запись в stgtmp
-            // (на INIT проверки нет). Поэтому записываем в stg (не кэшируем: кэш может быть вытеснен или исполнитель
-            // может потеряться и тогда придется идти в ССК повторно)
+            // Только INCR: RT-FW читает вход дважды — проверка на пустоту в самом начале публикации и запись в
+            // stgtmp (на INIT проверки нет). Поэтому записываем в stg (не кэшируем: кэш может быть вытеснен или
+            // исполнитель может потеряться и тогда придется идти в ССК повторно)
             ds = writeWorkTable(STGTMP_SCHEMA, table.code() + "_input", ds);
+
+            if (table.isHistSnp()) {
+                // Для HIST_SNP подмешиваем закрытые копии (end_dt = дата загрузки − 1) пропавших из источника ключей;
+                // приземляем их отдельно, чтобы RT-FW не считал left_anti дважды и не переписывать сам _input.
+                Dataset<Row> gone = writeWorkTable(STGTMP_SCHEMA, table.code() + "_closed",
+                    PeriodRewriteCompatCalculator.closedMissing(table, ds));
+                ds = ds.unionByName(gone, true);
+            } else if (table.isHubSnp() && ds.isEmpty()) {
+                // В RT-FW пустой вход завершает публикацию сразу, даже при WITH_REWRITE_FULL_SLICE. В ESSA для HUB_SNP
+                // пустой срез логически удаляет все активные строки изменяемой части снимка — подаём их явно. На
+                // непустом входе ветка не выполняется и накладных расходов не даёт.
+                ds = writeWorkTable(STGTMP_SCHEMA, table.code() + "_input",
+                    HubCompatCalculator.logicalDeletesForEmptySlice(table));
+            }
         }
 
         // Тут внутри идет штатная публикация RT-FW с нашими ESSA-поправками к расчёту изменений и слиянию (теневой
@@ -146,7 +175,11 @@ public abstract class BaseTransformation extends Transformation {
         // раскладывает сам Spark при записи. Срабатывает, только если включены spark.sql.adaptive.enabled и spark.
         // sql.adaptive.optimizeSkewsInRebalancePartitions.enabled (vars_all.yml), иначе RT-FW молча вернётся к
         // SALTING. Тем же режимом пишем и свои staging таблицы.
-        publish(ds).calculationMode(PUBLISH_MODE).recordsetMasks(mask).launch();
+        Publisher.Builder pub = publish(ds).calculationMode(PUBLISH_MODE).recordsetMasks(mask);
+        if (table.isHubSnp()) {
+            pub = pub.mergeMode(MergeMode.WITH_REWRITE_FULL_SLICE);
+        }
+        pub.launch();
 
         // Только для таблиц с загрузчиком ESSA.EssaLoaders == HistSnp, у остальных ничего не делает. Кэш закрытий:
         // для ключей, пропавших из источника, — дата их закрытия; когда ключ снова появляется, его новая версия
@@ -171,9 +204,9 @@ public abstract class BaseTransformation extends Transformation {
         return publishMasks[0];
     }
 
-    // Описание публикуемой таблицы для наших ESSA-поправок: имя snp, ключ версии, партиции.
-    protected final CompatTables.Table compatTable() {
-        return CompatTables.register(app, publishMask(), EssaLoaders.BY_TRANSFORMATION.get(code));
+    // Описание публикуемой таблицы для наших ESSA-поправок: имя snp, ключ версии, партиции, глубина инкремента.
+    private CompatTables.Table compatTable() {
+        return CompatTables.register(app, publishMask(), EssaLoaders.BY_TRANSFORMATION.get(code), cutDays());
     }
 
     protected Dataset<Row> readTable(String targetSchema, String targetTable) {
