@@ -63,11 +63,15 @@ public final class CompatHooks {
             requireValue(cc, cc.getClass(), "sectioningDMax", PLUS_INFINITY_DT);
             wrapped = new PeriodRewriteCompatCalculator(cc, t);
         } else if (cc != null && cc.getClass() == NonHistoricalChangesCalculator.class && !t.isPeriod()) {
-            // fullSlice — тот же режим WITH_REWRITE_FULL_SLICE, что и у исторических таблиц (у хаба RT-FW зовёт его
-            // NONE_FULL_SLICE): удалёнными помечаются все ключи хаба, которых нет во входе, а ESSA их
-            // не трогала. physicalDeletion отдельно не проверяем: RT-FW включает его только вместе с fullSlice, его
-            // ловит эта проверка.
-            requireFalse(cc, cc.getClass(), "fullSlice");
+            // Для HUB_SNP используется режим WITH_REWRITE_FULL_SLICE (fullSlice = true) с логическим удалением;
+            // для HUB_DIFF fullSlice выключен (удалёнными не помечаются ключи, которых нет во входе).
+            // physicalDeletion всегда выключен (защита в т.ч. от REINIT).
+            if (t.isHubSnp()) {
+                requireTrue(cc, cc.getClass(), "fullSlice");
+            } else {
+                requireFalse(cc, cc.getClass(), "fullSlice");
+            }
+            requireFalse(cc, cc.getClass(), "physicalDeletion");
             wrapped = new HubCompatCalculator(cc, t);
         } else {
             throw new TransformationException(new LogMessage("", LogType.TECH_ERROR, 
@@ -76,6 +80,15 @@ public final class CompatHooks {
         }
         BY_STAGE.put(stage, t);
         return wrapped;
+    }
+
+    // Флаг режима в калькуляторе RT-FW должен быть включён, иначе — ошибка.
+    private static void requireTrue(Object target, Class<?> declaring, String field) {
+        if (!Boolean.TRUE.equals(readField(target, declaring, field))) {
+            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
+                "Калькулятор " + target.getClass().getSimpleName() + ": " + field
+                + " != true, ESSA-поправки не применимы"));
+        }
     }
 
     // Флаг режима в калькуляторе RT-FW должен быть выключен, иначе — ошибка.
