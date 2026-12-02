@@ -6,6 +6,9 @@ import org.apache.spark.sql.Row;
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.expressions.Window;
 import org.apache.spark.sql.expressions.WindowSpec;
+import ru.sberbank.bigdata.sl.rt.core.exceptions.TransformationException;
+import ru.sberbank.bigdata.sl.rt.logger.core.LogMessage;
+import ru.sberbank.bigdata.sl.rt.logger.core.LogType;
 import ru.sberbank.bigdata.sl.rt.publisher.CalculationMode;
 import ru.sberbank.bigdata.sl.rt.publisher.CalculationModes;
 import ru.sberbank.bigdata.sl.rt.publisher.PublisherDao;
@@ -36,6 +39,15 @@ public final class CompatSupport {
     public static final String ROW_HASH = "_compat_h";
 
     private CompatSupport() {
+    }
+
+    // Ошибка трансформации RT-FW без повторения обвязки LogMessage / LogType.TECH_ERROR.
+    public static TransformationException fail(String message) {
+        return new TransformationException(new LogMessage("", LogType.TECH_ERROR, message));
+    }
+
+    public static TransformationException fail(String message, Throwable cause) {
+        return new TransformationException(new LogMessage("", LogType.TECH_ERROR, message), cause);
     }
 
     public static Column[] cols(List<String> names, Column... extra) {
