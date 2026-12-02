@@ -74,7 +74,9 @@ public final class CompatSupport {
     // Одна строка на ключ key, остальные строки ключа отбрасываются. Порядок внутри ключа — сначала first (если
     // задано), затем хэш строки без колонок skip, чтобы выбор не зависел от того, как строки лежат на кластере. NULL 
     // заменяется на "\u0000": xxhash64 пропускает NULL ((NULL,'a') и ('a',NULL) дали бы один хэш), а с '' NULL совпал 
-    // бы с пустой строкой.
+    // бы с пустой строкой. По записанному снимку обычно вызывается с skip = emptyList() (строки статичны) и
+    // first = desc(CTL_LOADING) (свежая загрузка побеждает); только для свежего входа в publishChecked в skip идёт
+    // start_dt (он меняется каждый день и менял бы победителя среди одинаковых дублей).
     public static Dataset<Row> onePerKey(Dataset<Row> ds, List<String> key, List<String> skip, Column... first) {
         Column[] vals = Arrays.stream(ds.columns()).filter(c -> !skip.contains(c))
             .map(c -> coalesce(col(c).cast("string"), lit("\u0000"))).toArray(Column[]::new);
