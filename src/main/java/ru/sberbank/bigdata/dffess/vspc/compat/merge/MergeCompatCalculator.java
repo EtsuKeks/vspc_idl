@@ -10,6 +10,7 @@ import ru.sberbank.bigdata.sl.rt.publisher.PublisherDao;
 import ru.sberbank.bigdata.sl.rt.publisher.dto.*;
 import ru.sberbank.bigdata.sl.rt.publisher.strategy.process.merge.MergeCalculator;
 
+import java.sql.Date;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -34,10 +35,23 @@ public final class MergeCompatCalculator implements MergeCalculator {
     public Dataset<Row> calculate(Dataset<Row> oldSnp, SnapshotChanges changes, TableInfoFactory tableInfoFactory,
                             PublisherDao dao, SchemaName targetSchemaName, List<Map<String, String>> partitionSpecs) {
         if (!table.isPeriod()) {
-            // За аргументами onePerKey см. комментарий к HubCompatCalculator.calculate - мы должны быть согласованы с 
-            // своем вызове, чтобы корректно передать результат hub калькулятора в merge стадию, и сами ситуации похожи.
-            return delegate.calculate(onePerKey(oldSnp, table.entityKey(), Collections.emptyList(), desc(CTL_LOADING)),
-                changes, tableInfoFactory, dao, targetSchemaName, partitionSpecs);
+            // HUB_SNP и партиционированный хаб берут очищенный снимок из MOD_SNP; для HUB_DIFF сводим дубли
+            // тем же onePerKey, что и в HubCompatCalculator.calculate, чтобы стадии были согласованы.
+            if (!table.isPartitioned()) {
+                Dataset<Row> modSnp = table.isHubSnp()
+                    ? SparkSession.active().table(table.tmpTable(MOD_SNP))
+                    : onePerKey(oldSnp, table.entityKey(), Collections.emptyList(), desc(CTL_LOADING));
+                return delegate.calculate(modSnp, changes, tableInfoFactory, dao, targetSchemaName, partitionSpecs);
+            }
+
+            // Партиционированный хаб с отсечкой инкремента: сливаем только modSnp (с origin >= cutOffDate),
+            // а immutableSnp (строки пограничной партиции с origin < cutOffDate или NULL) доклеиваем без shuffle.
+            Column origin = col(table.partitionOriginColumn());
+            Dataset<Row> modSnp = SparkSession.active().table(table.tmpTable(MOD_SNP));
+            Dataset<Row> immutableSnp = oldSnp.filter(
+                origin.lt(lit(Date.valueOf(LoadDate.localDate().minusDays(table.cutDays())))).or(origin.isNull()));
+            return delegate.calculate(modSnp, changes, tableInfoFactory, dao, targetSchemaName, partitionSpecs)
+                .unionByName(immutableSnp);
         }
         // 1. Убираем будущие версии: в closed их нет, докладываем туда только открытые, а потом добавляем закрытых
         //    соседок открытых ключей из OPEN_SNP — и нигде не возникает будущего. ESSA-версия тоже не писала будущего.
@@ -47,7 +61,7 @@ public final class MergeCompatCalculator implements MergeCalculator {
         //    и забираем таблицу, им любезно оставленную.
         Dataset<Row> snp = SparkSession.active().table(table.tmpTable(OPEN_SNP)).drop(ROW_HASH);
         Column open = col(table.partitionColumn()).equalTo(lit(table.openPartition()));
-        Column future = col(table.partitionColumn()).gt(lit(table.partitionOf(LoadDate.sqlDate().toString())));
+        Column future = col(table.partitionColumn()).gt(lit(table.partitionOf(LoadDate.localDate().toString())));
         Dataset<Row> closed = oldSnp.filter(not(open).and(not(future)));
 
         Dataset<Row> openKeys = snp.select(cols(table.versionKey()));
