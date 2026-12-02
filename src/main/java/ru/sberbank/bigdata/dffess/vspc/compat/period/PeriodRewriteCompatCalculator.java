@@ -47,7 +47,7 @@ public final class PeriodRewriteCompatCalculator implements ChangesCalculator {
     public Map<String, String> getMinBusinessDateUpdateFilters() {
         if (zone == null) {
             // Порог от даты загрузки шага, как мувер ESSA-версии считал от текущей даты.
-            LocalDate threshold = LoadDate.sqlDate().toLocalDate().minusMonths(1).withDayOfMonth(1);
+            LocalDate threshold = LoadDate.localDate().minusMonths(1).withDayOfMonth(1);
             String value = table.partitionOf(threshold.toString());
             zone = Collections.singletonMap(partitionColumn, value);
             RtfwLogger.log(new LogMessage("", LogType.TECH_INFO,
@@ -68,7 +68,7 @@ public final class PeriodRewriteCompatCalculator implements ChangesCalculator {
         // Правило повторного открытия загрузчика HistSnp: ключ без открытой версии открывается днём после своего
         // последнего закрытия. Дату берём из кэша закрытий, как ESSA. Кэш в stg переписывается только после публикации
         // — здесь он ещё прежний. Нет кэша или не HistSnp — null.
-        Dataset<Row> cache = table.histSnp() ? LoaderCache.read(table) : null;
+        Dataset<Row> cache = table.isHistSnp() ? LoaderCache.read(table) : null;
         closedEnd = cache == null ? null : cache.withColumnRenamed(END_DT_FIELD_NAME, CLOSED_END);
 
         // (1) ESSA сравнивает вход только с открытыми версиями (p1month = '999912'), закрытые секции не трогает. У
@@ -111,7 +111,7 @@ public final class PeriodRewriteCompatCalculator implements ChangesCalculator {
         // строк во входе на INCR не бывает: только те, что трансформация намеренно закрыла (end_dt = вчера), остальным
         // строкам все трансформации ставят 9999-12-31. Поэтому отдаём их кэшу без проверок: «запомни про эти ключи дату
         // закрытия» — при возвращении ключ откроется следующим днём.
-        if (table.histSnp()) {
+        if (table.isHistSnp()) {
             LoaderCache.stage(table, inc.filter(not(openRow)));
         }
 
@@ -121,6 +121,20 @@ public final class PeriodRewriteCompatCalculator implements ChangesCalculator {
 
         // (4) Вставкам ключей без открытой версии меняем start_dt, как в ESSA, — это делает метод newKeyStart.
         return new SnapshotChanges(newKeyStart(ch.getInserts()), ch.getUpdates(), ch.getDeletes());
+    }
+
+    // Для HIST_SNP на INCR строит закрытые копии (end_dt = дата загрузки − 1) открытых версий снимка,
+    // чьих ключей нет в сегодняшнем срезе (на пустом источнике — всех). По ним RT-FW даёт ровно (R, U) + (U, U),
+    // как ESSA. Открытую версию выбираем тем же onePerKey, что и в calculate.
+    public static Dataset<Row> closedMissing(CompatTables.Table table, Dataset<Row> source) {
+        List<String> bk = table.entityKey();
+        Dataset<Row> openSnp = SparkSession.active().table(table.snpTable())
+            .filter(col(table.partitionColumn()).equalTo(lit(table.openPartition())))
+            .filter(not(nullKey(table.versionKey())));
+        return onePerKey(openSnp, bk, Collections.emptyList(), desc(CTL_LOADING))
+            .join(source.select(cols(bk)), scalaSeq(bk), "left_anti")
+            .withColumn(END_DT_FIELD_NAME, date_sub(lit(LoadDate.sqlDate()), 1))
+            .drop(CTL_LOADING, CTL_VALIDFROM, table.partitionColumn());
     }
 
     // Хэш строки для шага (2): md5 склейки через '|' колонок входа без ключа сущности, дат версии, технических полей и
