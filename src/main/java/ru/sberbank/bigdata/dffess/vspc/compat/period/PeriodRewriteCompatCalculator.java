@@ -73,7 +73,7 @@ public final class PeriodRewriteCompatCalculator implements ChangesCalculator {
 
         // (1) ESSA сравнивает вход только с открытыми версиями (p1month = '999912'), закрытые секции не трогает. У
         // ключа одна открытая версия: дубликаты, оставленные ESSA-версией, сводит onePerKey. За аргументами
-        // Collections.emptyList() и desc(CTL_LOADING) см. комментарий к HubCompatCalculator.calculate — ситуация та
+        // Collections.emptyList() и desc(CTL_LOADING) см. комментарий к CompatSupport.onePerKey — ситуация та
         // же. Группируем по ключу сущности без start_dt, хотя таблица историческая: берём только открытую партицию, а
         // в ней у сущности должна быть ровно одна текущая версия — несколько открытых строк с любыми start_dt это
         // мусор от ESSA-версии, а не разные версии.
