@@ -27,7 +27,10 @@ public final class PublishPreconditions {
         spark.catalog().refreshTable(snpTable);
         StructType target = spark.table(snpTable).schema();
 
-        List<String> names = Arrays.asList(target.fieldNames()); // колонки таблицы: [div_sk, ..., start_dt]
+        Map<String, StructField> targetByLower = new HashMap<>(); // колонки таблицы по имени в нижнем регистре
+        for (StructField tf : target.fields()) {
+            targetByLower.put(tf.name().toLowerCase(Locale.ROOT), tf);
+        }
         List<Column> out = new ArrayList<>();  // колонки результата — по одной на каждую колонку входа
         List<String> cast = new ArrayList<>(); // что привели — для журнала
         List<String> bad = new ArrayList<>();  // что привести нельзя — для ошибки
@@ -35,18 +38,21 @@ public final class PublishPreconditions {
             Column c = col(f.name());
 
             // Лишние колонки входа не трогаем, с ними дальше разберётся RT-FW.
-            if (names.contains(f.name())) {
-                DataType to = target.apply(f.name()).dataType();
+            StructField tf = targetByLower.get(f.name().toLowerCase(Locale.ROOT));
+            if (tf != null) {
+                DataType to = tf.dataType();
 
-                // Строка для журнала или ошибки: "div_sk: int -> bigint".
+                // Строка для журнала или ошибки: "entity_sk: int -> bigint".
                 String diff = f.name() + ": " + f.dataType().simpleString() + " -> " + to.simpleString();
                 if (!to.simpleString().equalsIgnoreCase(f.dataType().simpleString())) {
                     if (Cast.canANSIStoreAssign(f.dataType(), to)) {
-                        c = ansiCast(c, to, snpTable).as(f.name());
+                        c = ansiCast(c, to, snpTable).as(tf.name());
                         cast.add(diff);
                     } else {
                         bad.add(diff);
                     }
+                } else if (!f.name().equals(tf.name())) {
+                    c = c.as(tf.name());
                 }
             }
             out.add(c);
@@ -55,10 +61,12 @@ public final class PublishPreconditions {
             throw new TransformationException(new LogMessage("", LogType.TECH_ERROR, 
                 snpTable + ": типы колонок входа несовместимы с таргетом (ESSA падала бы на insertInto): " + bad));
         }
-        if (cast.isEmpty()) {
-            return ds;
+
+        // Логируем только реальные приведения типов.
+        if (!cast.isEmpty()) {
+            RtfwLogger.log(new LogMessage("", LogType.TECH_INFO,
+                snpTable + ": типы входа приведены к таргету: " + cast));
         }
-        RtfwLogger.log(new LogMessage("", LogType.TECH_INFO, snpTable + ": типы входа приведены к таргету: " + cast));
         return ds.select(out.toArray(new Column[0]));
     }
 
