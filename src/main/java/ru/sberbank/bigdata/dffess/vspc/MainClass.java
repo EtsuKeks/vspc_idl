@@ -33,9 +33,12 @@ public class MainClass {
             // как ESSA: новые партиции регистрировать без обхода файлов всех партиций при recoverPartitions - так быстрее при большом числе партиций, пишущихся за многие ctl_loading-и.
             app.getSparkSession().conf().set("spark.sql.hive.gatherFastStats", "false");
 
-            Transformation addr = new AddrTransformation(app);
-            Transformation addrh = new AddrHTransformation(app);
+            // --- Preload (1 stg-трансформация) ---
             Transformation chgdivh = new ChgDivHTransformation(app);
+
+            // --- Target (8 публикуемых трансформаций) ---
+            Transformation addrh = new AddrHTransformation(app);
+            Transformation addr = new AddrTransformation(app);
             Transformation divdivrelation = new DivDivRelationTransformation(app);
             Transformation divh = new DivHTransformation(app);
             Transformation div = new DivTransformation(app);
@@ -43,28 +46,38 @@ public class MainClass {
             Transformation terrdivtype = new TerrDivTypeTransformation(app);
             Transformation timezone = new TimeZoneTransformation(app);
 
+            // --- Минимальный DAG (транзитивное сокращение по уровням сверху вниз) ---
+            // Как проверять глазами в IDE:
+            // 1. Уровень 0 (3 корня без addPredecessors: chgdivh, terrdivtype, timezone) стартует сразу —
+            //    они не читают stg.* и не ссылаются на чужие локальные init-ключи.
+            // 2. Каждый предок внутри addPredecessors(...) объявлен в этом блоке строго ВЫШЕ (визуально доказывает
+            //    отсутствие циклов) либо относится к уровню 0.
+            // 3. В каждой строке — только реальные входы файла (readTable stg.* и чужие init-сущности из addSk);
+            //    опущенные транзитивные входы подписаны цепочкой из имён переменных. У таблиц *_h нет своего *_sk
+            //    (ключи в ССК создаёт их хаб), поэтому дочерние таблицы ждут хаб, а не *_h.
+            // Уровень 1 (1 target)
             addr.addPredecessors(chgdivh);
 
-            // Без этих рёбер (данных chg_div_h им не нужно) при падении ChgDivH они успеют опубликоваться под упавшей
-            // загрузкой: её строки diff потребители не прочитают, а повтор их уже не даст — изменения потеряются.
-            timezone.addPredecessors(chgdivh);
-            terrdivtype.addPredecessors(chgdivh);
-
+            // Уровень 2 (2 target)
+            // chgdivh транз. через addr -> chgdivh
             addrh.addPredecessors(addr);
-            div.addPredecessors(timezone, addrh);
-            divh.addPredecessors(div);
-            divtype.addPredecessors(divh, terrdivtype);
-            divdivrelation.addPredecessors(divh);
+            // chgdivh транз. через addr -> chgdivh
+            div.addPredecessors(addr, timezone);
 
-            app.addTransformation(addr);
-            app.addTransformation(addrh);
-            app.addTransformation(chgdivh);
-            app.addTransformation(div);
-            app.addTransformation(divh);
-            app.addTransformation(divtype);
-            app.addTransformation(divdivrelation);
-            app.addTransformation(terrdivtype);
-            app.addTransformation(timezone);
+            // Уровень 3 (3 target)
+            divdivrelation.addPredecessors(div);
+            // chgdivh и addr транз. через div -> addr -> chgdivh
+            divh.addPredecessors(div);
+            divtype.addPredecessors(div, terrdivtype);
+
+            // Регистрация всех 9 трансформаций (1 preload + 8 target)
+            Transformation[] all = {
+                chgdivh,
+                addrh, addr, divdivrelation, divh, div, divtype, terrdivtype, timezone
+            };
+            for (Transformation t : all) {
+                app.addTransformation(t);
+            }
 
             app.run();
 
