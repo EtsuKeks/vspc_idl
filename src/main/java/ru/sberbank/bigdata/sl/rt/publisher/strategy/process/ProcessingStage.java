@@ -70,7 +70,7 @@ public class ProcessingStage implements ProcessingStep {
                 .withColumn(CTL_VALIDFROM, lit(DateTimeFormatter.ofPattern(TIMESTAMP_PATTERN)
                         .format(LocalDateTime.now())).cast(DataTypes.TimestampType))
                 .withColumn(CTL_LOADING, lit(loadingId).cast(DataTypes.LongType));
-        // COMPAT begin: div_h ctl_validfrom := start_dt
+        // COMPAT begin: HistMix ctl_validfrom := start_dt
         this.dataset = ru.sberbank.bigdata.dffess.vspc.compat.CompatHooks.enrichInit(this.dataset, tableInfoFactory);
         // COMPAT end
         return this;
