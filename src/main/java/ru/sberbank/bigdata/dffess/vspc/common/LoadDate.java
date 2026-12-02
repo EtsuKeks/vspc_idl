@@ -24,12 +24,18 @@ public final class LoadDate {
         DATE.remove();
     }
 
-    /** Дата как java.sql.Date: lit(...) даёт DateType — тип колонки не меняется. */
-    public static java.sql.Date sqlDate() {
+    /** Текущая дата загрузки шага как LocalDate. */
+    public static LocalDate localDate() {
         LocalDate date = DATE.get();
         if (date == null) {
-            throw new IllegalStateException("Дата загрузки не задана: LoadDate.start() должен быть первой строкой run() трансформации");
+            throw new IllegalStateException(
+                "Дата загрузки не задана: LoadDate.start() должен быть первой строкой run() трансформации");
         }
-        return java.sql.Date.valueOf(date);
+        return date;
+    }
+
+    /** Дата как java.sql.Date: lit(...) даёт DateType — тип колонки не меняется. */
+    public static java.sql.Date sqlDate() {
+        return java.sql.Date.valueOf(localDate());
     }
 }
