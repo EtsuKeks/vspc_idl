@@ -9,15 +9,13 @@ import ru.sberbank.bigdata.dffess.vspc.compat.period.PeriodRewriteCompatCalculat
 import ru.sberbank.bigdata.sl.rt.publisher.dto.*;
 import ru.sberbank.bigdata.sl.rt.publisher.strategy.process.changes.*;
 import ru.sberbank.bigdata.sl.rt.publisher.strategy.process.merge.*;
-import ru.sberbank.bigdata.sl.rt.core.exceptions.TransformationException;
-import ru.sberbank.bigdata.sl.rt.logger.core.LogMessage;
-import ru.sberbank.bigdata.sl.rt.logger.core.LogType;
 
 import java.lang.reflect.Field;
 import java.util.*;
 
 import static org.apache.spark.sql.functions.*;
 import static org.apache.spark.sql.types.DataTypes.TimestampType;
+import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.fail;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatTables.*;
 import static ru.sberbank.bigdata.sl.rt.core.Constants.*;
 
@@ -74,9 +72,8 @@ public final class CompatHooks {
             requireFalse(cc, cc.getClass(), "physicalDeletion");
             wrapped = new HubCompatCalculator(cc, t);
         } else {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR, 
-                "Калькулятор изменений " + (cc == null ? "null" : cc.getClass().getName()) + " для " + t.code()
-                + " (" + t.kind() + "): ESSA-поправки не применимы"));
+            throw fail("Калькулятор изменений " + (cc == null ? "null" : cc.getClass().getName()) + " для " + t.code()
+                + " (" + t.kind() + "): ESSA-поправки не применимы");
         }
         BY_STAGE.put(stage, t);
         return wrapped;
@@ -85,18 +82,16 @@ public final class CompatHooks {
     // Флаг режима в калькуляторе RT-FW должен быть включён, иначе — ошибка.
     private static void requireTrue(Object target, Class<?> declaring, String field) {
         if (!Boolean.TRUE.equals(readField(target, declaring, field))) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
-                "Калькулятор " + target.getClass().getSimpleName() + ": " + field
-                + " != true, ESSA-поправки не применимы"));
+            throw fail("Калькулятор " + target.getClass().getSimpleName() + ": " + field
+                + " != true, ESSA-поправки не применимы");
         }
     }
 
     // Флаг режима в калькуляторе RT-FW должен быть выключен, иначе — ошибка.
     private static void requireFalse(Object target, Class<?> declaring, String field) {
         if (!Boolean.FALSE.equals(readField(target, declaring, field))) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
-                "Калькулятор " + target.getClass().getSimpleName() + ": " + field
-                + " != false, ESSA-поправки не применимы"));
+            throw fail("Калькулятор " + target.getClass().getSimpleName() + ": " + field
+                + " != false, ESSA-поправки не применимы");
         }
     }
 
@@ -104,9 +99,8 @@ public final class CompatHooks {
     private static void requireValue(Object target, Class<?> declaring, String field, Object expected) {
         Object actual = readField(target, declaring, field);
         if (!expected.equals(actual)) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
-                "Калькулятор " + target.getClass().getSimpleName() + ": " + field + " = " + actual + ", ожидалось "
-                + expected + " — ESSA-поправки не применимы"));
+            throw fail("Калькулятор " + target.getClass().getSimpleName() + ": " + field + " = " + actual
+                + ", ожидалось " + expected + " — ESSA-поправки не применимы");
         }
     }
 
@@ -114,9 +108,8 @@ public final class CompatHooks {
     private static void requireEmpty(Object target, Class<?> declaring, String field) {
         Object actual = readField(target, declaring, field);
         if (actual != null && !actual.toString().isEmpty()) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
-                "Калькулятор " + target.getClass().getSimpleName() + ": " + field + " = " + actual
-                + " — ESSA-поправки не применимы"));
+            throw fail("Калькулятор " + target.getClass().getSimpleName() + ": " + field + " = " + actual
+                + " — ESSA-поправки не применимы");
         }
     }
 
