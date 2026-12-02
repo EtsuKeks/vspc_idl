@@ -12,7 +12,6 @@ import ru.sberbank.bigdata.sl.rt.core.App;
 import ru.sberbank.bigdata.sl.rt.core.AppContext;
 import ru.sberbank.bigdata.sl.rt.core.Recordset;
 import ru.sberbank.bigdata.sl.rt.core.Transformation;
-import ru.sberbank.bigdata.sl.rt.core.exceptions.TransformationException;
 import ru.sberbank.bigdata.sl.rt.logger.core.LogMessage;
 import ru.sberbank.bigdata.sl.rt.logger.core.LogType;
 import ru.sberbank.bigdata.sl.rt.publisher.MergeMode;
@@ -32,6 +31,7 @@ import static org.apache.spark.sql.functions.*;
 import static ru.sberbank.bigdata.sl.rt.core.Constants.DELETED_FLAG;
 import static ru.sberbank.bigdata.sl.rt.core.Constants.START_DT_FIELD_NAME;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.PUBLISH_MODE;
+import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.fail;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.nullKey;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.onePerKey;
 import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.writeWorkTable;
@@ -63,9 +63,8 @@ public abstract class BaseTransformation extends Transformation {
         // действий.
         AppContext context = app.ctx();
         if (notBlank(context.getLogEnv()) || notBlank(context.getInstanceCode())) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
-                format("ЛО '%s', инстанс '%s': витрина работает только без ЛО и без инстанса",
-                    context.getLogEnv(), context.getInstanceCode())));
+            throw fail(format("ЛО '%s', инстанс '%s': витрина работает только без ЛО и без инстанса",
+                context.getLogEnv(), context.getInstanceCode()));
         }
 
         skOff = Boolean.parseBoolean(ctlParam(ApplicationParameters.DEBUG_SK_OFF.getParamName(), "false", "true", "false"));
@@ -104,8 +103,7 @@ public abstract class BaseTransformation extends Transformation {
             return byDefault;
         }
         if (allowed.length > 0 && !Arrays.asList(allowed).contains(value)) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
-                format("Параметр CTL %s = '%s': допустимо %s или пусто", name, value, Arrays.asList(allowed))));
+            throw fail(format("Параметр CTL %s = '%s': допустимо %s или пусто", name, value, Arrays.asList(allowed)));
         }
         return value;
     }
@@ -198,8 +196,7 @@ public abstract class BaseTransformation extends Transformation {
     // Единственный набор из конструктора: в него публикует publishChecked.
     private String publishMask() {
         if (publishMasks.length != 1) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR, 
-                format("Трансформация %s должна объявить в конструкторе ровно один набор", code)));
+            throw fail(format("Трансформация %s должна объявить в конструкторе ровно один набор", code));
         }
         return publishMasks[0];
     }
@@ -262,8 +259,7 @@ public abstract class BaseTransformation extends Transformation {
             }
             return resDataSet;
         } catch (SkClientException | SkCommonException e) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR,
-                "Провал интеграции с ССК: " + e.getMessage()), e);
+            throw fail("Провал интеграции с ССК: " + e.getMessage(), e);
         }
     }
 
