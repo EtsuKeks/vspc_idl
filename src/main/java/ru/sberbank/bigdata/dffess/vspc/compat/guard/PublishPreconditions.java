@@ -5,7 +5,6 @@ import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.types.*;
 import scala.Option;
-import ru.sberbank.bigdata.sl.rt.core.exceptions.TransformationException;
 import ru.sberbank.bigdata.sl.rt.logger.core.LogMessage;
 import ru.sberbank.bigdata.sl.rt.logger.core.LogType;
 import ru.sberbank.bigdata.sl.rt.util.RtfwLogger;
@@ -13,6 +12,7 @@ import ru.sberbank.bigdata.sl.rt.util.RtfwLogger;
 import java.util.*;
 
 import static org.apache.spark.sql.functions.col;
+import static ru.sberbank.bigdata.dffess.vspc.compat.CompatSupport.fail;
 
 // Проверки входа перед публикацией RT-FW.
 public final class PublishPreconditions {
@@ -58,8 +58,8 @@ public final class PublishPreconditions {
             out.add(c);
         }
         if (!bad.isEmpty()) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR, 
-                snpTable + ": типы колонок входа несовместимы с таргетом (ESSA падала бы на insertInto): " + bad));
+            throw fail(snpTable + ": типы колонок входа несовместимы с таргетом (ESSA падала бы на insertInto): "
+                + bad);
         }
 
         // Логируем только реальные приведения типов.
@@ -89,10 +89,8 @@ public final class PublishPreconditions {
                 }
             }
         } catch (ReflectiveOperationException e) {
-            throw new TransformationException(new LogMessage("", LogType.TECH_ERROR, 
-                snpTable + ": не удалось создать приведение типа с проверками ANSI: " + e));
+            throw fail(snpTable + ": не удалось создать приведение типа с проверками ANSI: " + e);
         }
-        throw new TransformationException(new LogMessage("", LogType.TECH_ERROR, 
-            snpTable + ": в этой версии Spark нет конструктора Cast с режимом ANSI"));
+        throw fail(snpTable + ": в этой версии Spark нет конструктора Cast с режимом ANSI");
     }
 }
