@@ -12,6 +12,7 @@ import static org.apache.spark.sql.functions.*;
 import static ru.sberbank.bigdata.dffess.vspc.constant.ColumnsName.*;
 import static ru.sberbank.bigdata.dffess.vspc.constant.TablesName.ADDRH;
 import static ru.sberbank.bigdata.dffess.vspc.constant.TablesName.CHG_DIVH;
+import static ru.sberbank.bigdata.dffess.vspc.constant.VspcConstant.RDM_IDL_SPARK;
 import static ru.sberbank.bigdata.sl.rt.core.Constants.DELETED_FLAG;
 import static ru.sberbank.bigdata.sl.rt.core.Constants.END_DT_FIELD_NAME;
 import static ru.sberbank.bigdata.sl.rt.core.Constants.MINUS_INFINITY_DT;
@@ -78,10 +79,10 @@ public class AddrHTransformation extends BaseTransformation {
             lit(false).as(DELETED_FLAG),
 
             when(col(ADDR_OKATO2_SID).isNotNull(), col(ADDR_OKATO2_SID)).as(ADDRH_OKATO2_SID),
-            when(col(ADDR_OKATO2_SID).isNotNull(), lit("rdm_idl_spark")).as(ADDRH_OKATO2_DP_CODE),
+            when(col(ADDR_OKATO2_SID).isNotNull(), lit(RDM_IDL_SPARK)).as(ADDRH_OKATO2_DP_CODE),
 
             when(col(ADDR_OKTMO2_SID).isNotNull(), col(ADDR_OKTMO2_SID)).as(ADDRH_OKTMO2_SID),
-            when(col(ADDR_OKTMO2_SID).isNotNull(), lit("rdm_idl_spark")).as(ADDRH_OKTMO2_DP_CODE),
+            when(col(ADDR_OKTMO2_SID).isNotNull(), lit(RDM_IDL_SPARK)).as(ADDRH_OKTMO2_DP_CODE),
 
             lit(">non_stndrt").as(ADDRESS_TYPE_CODE)
         ).distinct();
