@@ -82,7 +82,7 @@ public final class PublishPreconditions {
                 if (p[3] == boolean.class) {
                     return new Column((Expression) k.newInstance(c.expr(), to, Option.empty(), true));
                 }
-                if (p[3].getName().equals("scala.Enumeration$Value")) {
+                if (p[3] == scala.Enumeration.Value.class) {
                     Object ansi = Class.forName("org.apache.spark.sql.catalyst.expressions.EvalMode")
                                        .getMethod("ANSI").invoke(null);
                     return new Column((Expression) k.newInstance(c.expr(), to, Option.empty(), ansi));
